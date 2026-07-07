@@ -1,0 +1,624 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Stock Manifest — Event-Aware Inventory Agent</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Public+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --paper:#EDEEE7;
+    --paper-raised:#F5F5F0;
+    --ink:#14201D;
+    --ink-soft:#4B564F;
+    --ink-faint:#8B9089;
+    --line:#C9CABF;
+    --amber:#E0892B;
+    --amber-ink:#7A4515;
+    --teal:#2F6F62;
+    --teal-ink:#1B3E36;
+    --rust:#B23A2E;
+    --rust-ink:#6E241D;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0;
+    background:var(--paper);
+    color:var(--ink);
+    font-family:'Public Sans',sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  .mono{ font-family:'IBM Plex Mono',monospace; font-variant-numeric:tabular-nums; }
+  .wrap{ max-width:1040px; margin:0 auto; padding:2.5rem 1.5rem 4rem; }
+
+  /* ---------- header / manifest stamp ---------- */
+  header.manifest{
+    display:flex; justify-content:space-between; align-items:flex-end;
+    border-bottom:2px solid var(--ink); padding-bottom:1rem; margin-bottom:2rem;
+  }
+  header.manifest .title-block .eyebrow{
+    font-size:11px; letter-spacing:.14em; text-transform:uppercase;
+    color:var(--ink-soft); margin:0 0 6px;
+  }
+  header.manifest h1{
+    font-size:26px; font-weight:600; margin:0; letter-spacing:-0.01em;
+  }
+  header.manifest .doc-meta{
+    text-align:right; font-size:12px; color:var(--ink-soft); line-height:1.6;
+  }
+  header.manifest .doc-meta .num{ color:var(--ink); font-weight:500; }
+
+  /* ---------- signature element: event timeline ruler ---------- */
+  .ruler-section{ margin-bottom:2.75rem; }
+  .ruler-heading{
+    display:flex; justify-content:space-between; align-items:baseline;
+    margin-bottom:14px;
+  }
+  .ruler-heading .label{
+    font-size:11px; letter-spacing:.14em; text-transform:uppercase; color:var(--ink-soft);
+  }
+  .ruler-heading .range{ font-size:12px; color:var(--ink-faint); }
+
+  .ruler{
+    position:relative; height:150px; margin:0 4px;
+  }
+  .ruler-baseline{
+    position:absolute; left:0; right:0; top:64px; height:1px; background:var(--line);
+  }
+  .ruler-tick{
+    position:absolute; top:60px; width:1px; height:9px; background:var(--line);
+    transform-origin:top;
+    animation:tick-draw .5s ease forwards;
+    animation-delay:calc(var(--d) * 1ms);
+    transform:scaleY(0);
+  }
+  .ruler-tick.major{ height:16px; top:53px; background:var(--ink-soft); }
+  @keyframes tick-draw{ to{ transform:scaleY(1); } }
+  .ruler-tick-label{
+    position:absolute; top:74px; transform:translateX(-50%);
+    font-size:10px; color:var(--ink-faint);
+  }
+  .ruler-today{
+    position:absolute; top:40px; width:2px; height:36px; background:var(--ink);
+  }
+  .ruler-today-label{
+    position:absolute; top:18px; transform:translateX(-50%);
+    font-size:10px; letter-spacing:.08em; text-transform:uppercase; color:var(--ink);
+  }
+  .event-flag{
+    position:absolute; bottom:78px; transform:translateX(-50%);
+    display:flex; flex-direction:column; align-items:center;
+    cursor:default;
+  }
+  .event-flag .pin{
+    width:8px; height:8px; border-radius:50%; margin-bottom:6px;
+  }
+  .event-flag.impact-high .pin{ background:var(--rust); }
+  .event-flag.impact-medium .pin{ background:var(--amber); }
+  .event-flag.impact-low .pin{ background:var(--teal); }
+  .event-flag .card{
+    background:var(--paper-raised); border:1px solid var(--line);
+    padding:6px 10px; min-width:96px; text-align:center;
+    font-size:11px; white-space:nowrap;
+  }
+  .event-flag .card .days{ font-size:15px; font-weight:600; }
+  .event-flag .card .name{ color:var(--ink-soft); margin-top:2px; }
+  .event-flag .stem{ width:1px; flex:1; background:var(--ink-faint); min-height:14px; }
+
+  /* ---------- two column layout ---------- */
+  .columns{ display:grid; grid-template-columns:1.3fr 1fr; gap:1.75rem; margin-bottom:2.5rem; }
+  @media (max-width:760px){ .columns{ grid-template-columns:1fr; } }
+
+  .panel-heading{
+    font-size:11px; letter-spacing:.14em; text-transform:uppercase; color:var(--ink-soft);
+    margin:0 0 10px; display:flex; justify-content:space-between; align-items:center;
+  }
+
+  /* ledger table */
+  .ledger{ border-top:2px solid var(--ink); }
+  .ledger-row{
+    display:grid; grid-template-columns:1.4fr .9fr .5fr .5fr auto;
+    align-items:center; gap:10px;
+    padding:11px 4px; border-bottom:1px solid var(--line);
+    border-left:3px solid transparent;
+    font-size:13px;
+    transition:background .15s ease;
+  }
+  .ledger-row:hover{ background:var(--paper-raised); }
+  .ledger-row.alert{ border-left-color:var(--rust); }
+  .ledger-row.watch{ border-left-color:var(--amber); }
+  .ledger-row .name{ font-weight:500; }
+  .ledger-row .supplier{ color:var(--ink-soft); font-size:12px; }
+  .ledger-row .qty{ text-align:right; }
+  .ledger-row .qty.stock{ color:var(--teal-ink); }
+  .ledger-row .qty.safety{ color:var(--ink-faint); }
+  .status-chip{
+    font-size:10px; letter-spacing:.06em; text-transform:uppercase;
+    padding:3px 8px; text-align:center; white-space:nowrap;
+  }
+  .status-chip.ok{ color:var(--teal-ink); background:rgba(47,111,98,0.12); }
+  .status-chip.low{ color:var(--rust-ink); background:rgba(178,58,46,0.12); }
+
+  /* requisition card */
+  .requisition{
+    background:var(--paper-raised); border:1px solid var(--line); padding:1.25rem;
+  }
+  .requisition select{
+    width:100%; font-family:'Public Sans',sans-serif; font-size:13px;
+    padding:8px 10px; border:1px solid var(--line); background:var(--paper);
+    color:var(--ink); margin-bottom:1rem;
+  }
+  .gauge-row{ margin-bottom:10px; }
+  .gauge-row .gauge-label{
+    display:flex; justify-content:space-between; font-size:12px; color:var(--ink-soft);
+    margin-bottom:4px;
+  }
+  .gauge-track{ height:8px; background:var(--line); position:relative; }
+  .gauge-fill{ height:100%; transition:width .4s ease; }
+  .gauge-fill.stock{ background:var(--ink-soft); }
+  .gauge-fill.forecast{ background:var(--amber); }
+
+  .requisition .reorder-line{
+    display:flex; justify-content:space-between; align-items:baseline;
+    border-top:1px solid var(--line); margin-top:14px; padding-top:12px;
+  }
+  .requisition .reorder-line .qty{ font-size:26px; font-weight:600; color:var(--amber-ink); }
+  .requisition .explanation{
+    font-size:12.5px; line-height:1.6; color:var(--ink-soft); margin-top:12px;
+  }
+
+  /* telex chat */
+  .telex-section{ }
+  .telex{
+    background:var(--ink); color:#DCE3DD; padding:1.25rem 1.25rem 1rem;
+    font-family:'IBM Plex Mono',monospace; font-size:12.5px; line-height:1.7;
+  }
+  .telex .line{ margin-bottom:8px; white-space:pre-wrap; }
+  .telex .prompt{ color:var(--amber); }
+  .telex-input-row{ display:flex; gap:8px; margin-top:10px; }
+  .telex-input-row input{
+    flex:1; background:transparent; border:1px solid #38443E; color:#DCE3DD;
+    font-family:'IBM Plex Mono',monospace; font-size:12.5px; padding:8px 10px;
+  }
+  .telex-input-row input::placeholder{ color:#5C665F; }
+  .telex-input-row button{
+    background:var(--amber); border:none; color:#2A1B08; font-weight:600;
+    font-family:'Public Sans',sans-serif; font-size:12px; padding:0 16px; cursor:pointer;
+  }
+  .cursor{ display:inline-block; width:7px; height:13px; background:var(--amber);
+    margin-left:2px; vertical-align:-2px; animation:blink 1s step-end infinite; }
+  @keyframes blink{ 50%{ opacity:0; } }
+  .chip-row{ display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+  .chip{
+    background:transparent; border:1px solid #38443E; color:#9FA89E;
+    font-family:'Public Sans',sans-serif; font-size:11px; padding:5px 10px; cursor:pointer;
+  }
+  .chip:hover{ border-color:var(--amber); color:#DCE3DD; }
+
+  .admin-section{ margin-top:2.5rem; display:grid; grid-template-columns:1fr 1fr; gap:1.75rem; }
+  @media (max-width:950px){ .admin-section{ grid-template-columns:1fr; } }
+  .admin-card{ background:var(--paper-raised); border:1px solid var(--line); padding:1.25rem; }
+  .admin-card h2{ margin:0 0 10px; font-size:13px; letter-spacing:.12em; text-transform:uppercase; color:var(--ink-soft); }
+  .admin-field{ margin-bottom:14px; }
+  .admin-field label{ display:block; margin-bottom:6px; font-size:12px; color:var(--ink-soft); }
+  .admin-field input, .admin-field select, .admin-field textarea{ width:100%; padding:10px 12px; border:1px solid var(--line); background:var(--paper); color:var(--ink); font-family:'Public Sans',sans-serif; font-size:13px; }
+  .admin-field textarea{ min-height:80px; resize:vertical; }
+  .admin-button{ background:var(--amber); color:#2A1B08; border:none; padding:10px 14px; font-weight:700; cursor:pointer; }
+  .admin-message{ margin-top:10px; font-size:12px; color:var(--ink-soft); }
+
+  footer.note{ font-size:11px; color:var(--ink-faint); margin-top:2rem; text-align:center; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="manifest">
+    <div class="title-block">
+      <p class="eyebrow">Event-aware inventory agent</p>
+      <h1>Stock manifest</h1>
+    </div>
+    <div class="doc-meta">
+      <div>Doc <span class="num mono" id="doc-num">#EA-0417</span></div>
+      <div id="today-label" class="mono"></div>
+    </div>
+  </header>
+
+  <section class="ruler-section">
+    <div class="ruler-heading">
+      <span class="label">Event timeline</span>
+      <span class="range">Next 45 days</span>
+    </div>
+    <div class="ruler" id="ruler"></div>
+  </section>
+
+  <section class="columns">
+    <div>
+      <p class="panel-heading">Stock ledger <span id="ledger-count" class="mono"></span></p>
+      <div class="ledger" id="ledger"></div>
+    </div>
+
+    <div>
+      <p class="panel-heading">Requisition</p>
+      <div class="requisition">
+        <select id="product-select"></select>
+        <div class="gauge-row">
+          <div class="gauge-label"><span>Current stock</span><span class="mono" id="g-stock-val">—</span></div>
+          <div class="gauge-track"><div class="gauge-fill stock" id="g-stock-fill" style="width:0%"></div></div>
+        </div>
+        <div class="gauge-row">
+          <div class="gauge-label"><span>Forecasted demand</span><span class="mono" id="g-forecast-val">—</span></div>
+          <div class="gauge-track"><div class="gauge-fill forecast" id="g-forecast-fill" style="width:0%"></div></div>
+        </div>
+        <div class="reorder-line">
+          <span class="panel-heading" style="margin:0;">Reorder qty</span>
+          <span class="qty mono" id="reorder-qty">—</span>
+        </div>
+        <p class="explanation" id="explanation">Select a product to generate a recommendation.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="telex-section">
+    <p class="panel-heading">Agent telex log</p>
+    <div class="telex">
+      <div id="telex-log">
+        <div class="line"><span class="prompt">&gt;</span> ask about stock, events, or policy<span class="cursor"></span></div>
+      </div>
+      <div class="chip-row">
+        <button class="chip" data-q="Why should I reorder laptops?">Why should I reorder laptops?</button>
+        <button class="chip" data-q="What is our Diwali stocking policy?">Diwali stocking policy?</button>
+        <button class="chip" data-q="Which products sell most during Diwali?">Best sellers during Diwali?</button>
+      </div>
+      <div class="telex-input-row">
+        <input type="text" id="telex-input" placeholder="Type a question..." />
+        <button id="telex-ask">Send</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="admin-section">
+    <div class="admin-card">
+      <h2>Add new product</h2>
+      <div class="admin-field">
+        <label for="product-name">Product name</label>
+        <input id="product-name" type="text" placeholder="Laptop" />
+      </div>
+      <div class="admin-field">
+        <label for="product-stock">Stock quantity</label>
+        <input id="product-stock" type="number" min="0" value="0" />
+      </div>
+      <div class="admin-field">
+        <label for="product-supplier">Supplier</label>
+        <input id="product-supplier" type="text" placeholder="Dell" />
+      </div>
+      <div class="admin-field">
+        <label for="product-price">Price</label>
+        <input id="product-price" type="number" min="0" step="0.01" value="0" />
+      </div>
+      <div class="admin-field">
+        <label for="product-safety-stock">Safety stock</label>
+        <input id="product-safety-stock" type="number" min="0" value="10" />
+      </div>
+      <button class="admin-button" id="create-product">Create product</button>
+      <div class="admin-message" id="product-msg"></div>
+    </div>
+
+    <div class="admin-card">
+      <h2>Add timeline event</h2>
+      <div class="admin-field">
+        <label for="event-name">Event name</label>
+        <input id="event-name" type="text" placeholder="Diwali" />
+      </div>
+      <div class="admin-field">
+        <label for="event-date">Date</label>
+        <input id="event-date" type="date" />
+      </div>
+      <div class="admin-field">
+        <label for="event-category">Category</label>
+        <select id="event-category">
+          <option value="Festival">Festival</option>
+          <option value="Promotion">Promotion</option>
+          <option value="Seasonal">Seasonal</option>
+        </select>
+      </div>
+      <div class="admin-field">
+        <label for="event-impact">Impact label</label>
+        <select id="event-impact">
+          <option value="High">High</option>
+          <option value="Medium">Medium</option>
+          <option value="Low">Low</option>
+        </select>
+      </div>
+      <div class="admin-field">
+        <label for="event-impact-pct">Impact percent</label>
+        <input id="event-impact-pct" type="number" min="0" value="50" />
+      </div>
+      <div class="admin-field">
+        <label for="event-products">Products (comma-separated)</label>
+        <textarea id="event-products" placeholder="Laptop,TV,Mobile"></textarea>
+      </div>
+      <button class="admin-button" id="create-event">Create event</button>
+      <div class="admin-message" id="event-msg"></div>
+    </div>
+  </section>
+
+  <footer class="note">Data served from the local FastAPI backend at <span class="mono">/api</span>. Falls back to sample data if the backend isn't running.</footer>
+</div>
+
+<script>
+const API = "http://127.0.0.1:8000/api";
+
+// ---------- fallback sample data (used if the backend isn't reachable) ----------
+const fallbackProducts = [
+  { name:"Laptop", supplier:"Dell", stock:60, safety_stock:30 },
+  { name:"TV", supplier:"Samsung", stock:25, safety_stock:10 },
+  { name:"Mobile", supplier:"Xiaomi", stock:100, safety_stock:40 },
+  { name:"LED Lights", supplier:"Philips", stock:15, safety_stock:20 },
+  { name:"Bag", supplier:"American Tourister", stock:40, safety_stock:15 },
+];
+const fallbackEvents = [
+  { event:"Weekend Flash Sale", days_left:5, impact:"Low", products:[{product:"Mobile",expected_increase_pct:20},{product:"Bag",expected_increase_pct:20}] },
+  { event:"Black Friday", days_left:10, impact:"High", products:[{product:"Laptop",expected_increase_pct:220},{product:"TV",expected_increase_pct:220},{product:"Mobile",expected_increase_pct:220}] },
+  { event:"Diwali", days_left:20, impact:"High", products:[{product:"Laptop",expected_increase_pct:200},{product:"TV",expected_increase_pct:200},{product:"LED Lights",expected_increase_pct:200},{product:"Mobile",expected_increase_pct:200}] },
+  { event:"College Reopening", days_left:35, impact:"Medium", products:[{product:"Laptop",expected_increase_pct:60},{product:"Bag",expected_increase_pct:60}] },
+];
+const fallbackForecast = {
+  "Laptop":{forecast:240, reorder_qty:180, explanation:"Diwali starts in 20 days. Historical sales increased by roughly 200% during this event. Current stock is well below forecasted demand, so a reorder is recommended."},
+  "TV":{forecast:95, reorder_qty:70, explanation:"Diwali and Black Friday both fall within the next 20 days, and TVs historically see strong demand during both."},
+  "Mobile":{forecast:180, reorder_qty:80, explanation:"Black Friday in 10 days typically drives a large increase in mobile sales."},
+  "LED Lights":{forecast:55, reorder_qty:40, explanation:"LED lights are already below safety stock, and Diwali is expected to increase demand significantly."},
+  "Bag":{forecast:50, reorder_qty:10, explanation:"College reopening brings a modest demand increase for bags; current stock nearly covers it."},
+};
+const fallbackChat = {
+  "why should i reorder laptops?": "Diwali is 20 days away and historically increases laptop demand by around 200 percent. Current stock falls well short of forecasted demand, so a reorder is recommended.",
+  "what is our diwali stocking policy?": "Increase stock of laptops, TVs, and LED lights by 40 percent before Diwali, and place supplier orders at least three weeks in advance.",
+  "which products sell most during diwali?": "TVs and LED lights see the largest relative jump during Diwali, followed by laptops and mobiles."
+};
+
+let productsData = [];
+let eventsData = [];
+
+async function fetchJSON(url, options){
+  const res = await fetch(url, options);
+  if(!res.ok) throw new Error("bad response");
+  return res.json();
+}
+
+async function loadProducts(){
+  try{
+    const data = await fetchJSON(`${API}/products`);
+    productsData = data.products;
+  }catch(e){
+    productsData = fallbackProducts.map(p => ({...p, low_stock: p.stock <= p.safety_stock}));
+  }
+  renderLedger();
+  renderProductSelect();
+}
+
+async function loadEvents(){
+  try{
+    const data = await fetchJSON(`${API}/events`);
+    eventsData = data.events;
+  }catch(e){
+    eventsData = fallbackEvents;
+  }
+  renderRuler();
+}
+
+function renderLedger(){
+  const el = document.getElementById("ledger");
+  document.getElementById("ledger-count").textContent = `${productsData.length} items`;
+  el.innerHTML = productsData.map(p => {
+    const low = p.low_stock;
+    const cls = low ? "alert" : "";
+    return `<div class="ledger-row ${cls}">
+      <span class="name">${p.name}</span>
+      <span class="supplier">${p.supplier}</span>
+      <span class="qty mono stock">${p.stock}</span>
+      <span class="qty mono safety">${p.safety_stock}</span>
+      <span class="status-chip ${low ? 'low':'ok'}">${low ? 'Low' : 'OK'}</span>
+    </div>`;
+  }).join("");
+}
+
+function renderProductSelect(){
+  const sel = document.getElementById("product-select");
+  sel.innerHTML = productsData.map(p => `<option value="${p.name}">${p.name}</option>`).join("");
+  sel.addEventListener("change", () => loadForecast(sel.value));
+  if(productsData.length) loadForecast(productsData[0].name);
+}
+
+async function loadForecast(product){
+  let data;
+  try{
+    data = await fetchJSON(`${API}/forecast/${encodeURIComponent(product)}`);
+  }catch(e){
+    const fb = fallbackForecast[product] || {forecast:0, reorder_qty:0, explanation:"No data available."};
+    const stockRow = productsData.find(p => p.name === product) || {stock:0};
+    data = {forecast:fb.forecast, reorder_qty:fb.reorder_qty, explanation:fb.explanation, stock:stockRow.stock};
+  }
+  const stockRow = productsData.find(p => p.name === product) || {stock: data.stock || 0};
+  const stock = stockRow.stock;
+  const forecast = data.forecast;
+  const max = Math.max(stock, forecast, 1);
+
+  document.getElementById("g-stock-val").textContent = stock;
+  document.getElementById("g-forecast-val").textContent = forecast;
+  document.getElementById("g-stock-fill").style.width = `${(stock/max*100).toFixed(0)}%`;
+  document.getElementById("g-forecast-fill").style.width = `${(forecast/max*100).toFixed(0)}%`;
+  document.getElementById("reorder-qty").textContent = data.reorder_qty;
+  document.getElementById("explanation").textContent = data.explanation;
+}
+
+function renderRuler(){
+  const ruler = document.getElementById("ruler");
+  const totalDays = 45;
+  ruler.innerHTML = "";
+
+  // baseline
+  const baseline = document.createElement("div");
+  baseline.className = "ruler-baseline";
+  ruler.appendChild(baseline);
+
+  // ticks every day, major every 5
+  for(let d=0; d<=totalDays; d++){
+    const tick = document.createElement("div");
+    tick.className = "ruler-tick" + (d % 5 === 0 ? " major" : "");
+    tick.style.left = `${(d/totalDays*100)}%`;
+    tick.style.setProperty("--d", d*8);
+    ruler.appendChild(tick);
+    if(d % 5 === 0){
+      const label = document.createElement("div");
+      label.className = "ruler-tick-label mono";
+      label.style.left = `${(d/totalDays*100)}%`;
+      label.textContent = `+${d}`;
+      ruler.appendChild(label);
+    }
+  }
+
+  // today marker
+  const today = document.createElement("div");
+  today.className = "ruler-today";
+  today.style.left = "0%";
+  ruler.appendChild(today);
+  const todayLabel = document.createElement("div");
+  todayLabel.className = "ruler-today-label";
+  todayLabel.style.left = "0%";
+  todayLabel.textContent = "Today";
+  ruler.appendChild(todayLabel);
+
+  // event flags
+  eventsData.forEach(e => {
+    if(e.days_left > totalDays || e.days_left < 0) return;
+    const flag = document.createElement("div");
+    const impactClass = (e.impact || "Low").toLowerCase();
+    flag.className = `event-flag impact-${impactClass}`;
+    flag.style.left = `${(e.days_left/totalDays*100)}%`;
+    flag.innerHTML = `
+      <div class="card">
+        <div class="days mono">+${e.days_left}d</div>
+        <div class="name">${e.event}</div>
+      </div>
+      <div class="stem"></div>
+      <div class="pin"></div>
+    `;
+    ruler.appendChild(flag);
+  });
+}
+
+function appendTelex(text, isPrompt){
+  const log = document.getElementById("telex-log");
+  const line = document.createElement("div");
+  line.className = "line";
+  if(isPrompt){
+    line.innerHTML = `<span class="prompt">&gt;</span> ${text}`;
+  }else{
+    line.textContent = text;
+  }
+  log.appendChild(line);
+  log.scrollTop = log.scrollHeight;
+}
+
+async function askChat(question){
+  if(!question) return;
+  appendTelex(question, true);
+  let answer;
+  try{
+    const data = await fetchJSON(`${API}/chat`, {
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({question})
+    });
+    answer = data.answer;
+  }catch(e){
+    answer = fallbackChat[question.trim().toLowerCase()] ||
+      "No backend connected — this is a sample response. Run api_server.py to get live answers.";
+  }
+  appendTelex(answer, false);
+}
+
+async function createProduct(){
+  const msg = document.getElementById("product-msg");
+  const payload = {
+    name: document.getElementById("product-name").value.trim(),
+    stock: Number(document.getElementById("product-stock").value),
+    supplier: document.getElementById("product-supplier").value.trim(),
+    price: Number(document.getElementById("product-price").value),
+    safety_stock: Number(document.getElementById("product-safety-stock").value),
+  };
+  if(!payload.name || !payload.supplier){
+    msg.textContent = "Please enter a product name and supplier.";
+    return;
+  }
+  try{
+    const data = await fetchJSON(`${API}/products`, {
+      method: "POST",
+      headers: {"Content-Type":"application/json"},
+      body: JSON.stringify(payload),
+    });
+    msg.textContent = `Created product: ${data.product.name}`;
+    await loadProducts();
+  }catch(e){
+    msg.textContent = "Failed to create product. Is the backend running?";
+  }
+}
+
+async function createEvent(){
+  const msg = document.getElementById("event-msg");
+  const products = document.getElementById("event-products").value
+    .split(",")
+    .map(s => s.trim())
+    .filter(Boolean);
+  const payload = {
+    event: document.getElementById("event-name").value.trim(),
+    date: document.getElementById("event-date").value,
+    category: document.getElementById("event-category").value,
+    impact: document.getElementById("event-impact").value,
+    impact_pct: Number(document.getElementById("event-impact-pct").value),
+    products,
+  };
+  if(!payload.event || !payload.date || products.length === 0){
+    msg.textContent = "Please enter event name, date, and at least one product.";
+    return;
+  }
+  try{
+    const data = await fetchJSON(`${API}/events`, {
+      method: "POST",
+      headers: {"Content-Type":"application/json"},
+      body: JSON.stringify(payload),
+    });
+    msg.textContent = `Created event: ${data.event.event}`;
+    await loadEvents();
+  }catch(e){
+    msg.textContent = "Failed to create event. Is the backend running?";
+  }
+}
+
+document.getElementById("telex-ask").addEventListener("click", () => {
+  const input = document.getElementById("telex-input");
+  askChat(input.value);
+  input.value = "";
+});
+document.getElementById("create-product").addEventListener("click", createProduct);
+document.getElementById("create-event").addEventListener("click", createEvent);
+
+document.getElementById("telex-input").addEventListener("keydown", (ev) => {
+  if(ev.key === "Enter"){
+    askChat(ev.target.value);
+    ev.target.value = "";
+  }
+});
+document.querySelectorAll(".chip").forEach(chip => {
+  chip.addEventListener("click", () => askChat(chip.dataset.q));
+});
+
+document.getElementById("today-label").textContent = new Date().toLocaleDateString(undefined, { year:"numeric", month:"short", day:"numeric" });
+
+loadProducts();
+loadEvents();
+</script>
+</body>
+</html>

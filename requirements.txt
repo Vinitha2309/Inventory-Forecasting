@@ -1,0 +1,8 @@
+python-dotenv
+pymongo
+scikit-learn
+numpy
+streamlit
+google-generativeai
+fastapi
+uvicorn
